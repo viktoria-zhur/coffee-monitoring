@@ -1,0 +1,44 @@
+name: screens
+on: workflow_dispatch
+jobs:
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Распаковка проекта
+        run: |
+          if [ -f lab9.zip ]; then unzip -oq lab9.zip && cp -r lab9/. .; fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install playwright
+          playwright install --with-deps chromium
+          mkdir results
+      - name: Запуск стека
+        run: |
+          set -o pipefail
+          docker compose up --build -d 2>&1 | tee results/compose_up.txt
+          sleep 30
+          docker compose ps | tee results/compose_ps.txt
+      - name: Нагрузка и панель Grafana
+        run: |
+          set -o pipefail
+          python scripts/load.py 90 | tee results/load.txt
+          python scripts/shots.py dashboard
+          ID=$(head -1 results/load.txt | awk '{print $NF}')
+          docker compose logs app | grep "$ID" | tee results/order_logs.txt
+      - name: Алерт ServiceDown
+        run: |
+          docker compose stop app
+          sleep 60
+          python scripts/shots.py firing
+          docker compose start app
+          sleep 30
+          python scripts/shots.py resolved
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results
+          path: results
